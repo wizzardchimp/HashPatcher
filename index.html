@@ -2,507 +2,904 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hash Patcher</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#09090b">
+  <meta name="description" content="Interactive MD5 demo: see the hash a website would store, try to crack it, and compare weak passwords with random-word passphrases.">
+  <title>Hash Patcher: MD5 password demo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318181b'/%3E%3Ctext x='16' y='24' font-family='monospace' font-size='24' font-weight='700' text-anchor='middle' fill='%2322c55e'%3E%23%3C/text%3E%3C/svg%3E">
+
+  <!-- No external dependencies: this page works with the network unplugged. -->
   <style>
-    body { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
-    @keyframes scanline { 0% { top: 0; } 100% { top: 100%; } }
-    #crackPanel .scanline { position: absolute; top: 0; left: 0; right: 0; height: 2px; background: rgba(34,197,94,0.15); animation: scanline 2s linear infinite; pointer-events: none; }
+    /* ───────────────────────── Tokens ───────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      color-scheme: dark;
+      --bg: #09090b;      --card: #141417;    --card-2: #0c0c0f;  --inset: #000;
+      --line: #2a2a30;    --line-2: #43434b;
+      --text: #ececf0;    --strong: #fff;     --muted: #b6b6bf;   --dim: #8f8f99;
+      --red: #f87171;     --red-line: #ef4444;
+      --green: #4ade80;   --green-line: #22c55e;
+      --amber: #fbbf24;   --amber-line: #f59e0b;
+      /* strength levels 0..4: bar colour / text colour */
+      --l0: #ef4444; --t0: #f87171;
+      --l1: #f97316; --t1: #fb923c;
+      --l2: #eab308; --t2: #facc15;
+      --l3: #84cc16; --t3: #a3e635;
+      --l4: #22c55e; --t4: #4ade80;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    /* ─────────────── Scaling: the whole UI is sized in rem ───────────────
+       1rem = 1/96 of the width or 1/54 of the height, whichever is smaller, so the
+       layout fills any 16:9 (or wider) screen exactly, like a slide, and never scrolls. */
+    html { font-size: max(8px, min(calc(100vw / 96), calc(100vh / 54))); }
+    @supports (height: 100dvh) { html { font-size: max(8px, min(calc(100vw / 96), calc(100dvh / 54))); } }
+
+    body {
+      margin: 0; height: 100vh; height: 100dvh; overflow: hidden;
+      background: radial-gradient(120% 90% at 50% -10%, #15151a 0%, var(--bg) 62%);
+      color: var(--text); font: 400 1.2rem/1.4 var(--sans);
+      -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    :focus-visible { outline: .22rem solid var(--green); outline-offset: .18rem; }
+    [hidden] { display: none !important; }
+
+    /* ───────────────────────── Layout ───────────────────────── */
+    .stage { height: 100%; max-width: 200rem; margin: 0 auto; padding: 1.3rem 2rem 1rem; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 1.1rem; }
+    .bar { display: flex; align-items: center; gap: 1.8rem; }
+    .brand { margin: 0; font: 700 2.5rem/1 var(--mono); letter-spacing: -.04em; color: var(--strong); white-space: nowrap; }
+    .brand .mark { color: var(--green); margin-right: .4rem; }
+    .tagline { flex: 1; margin: 0; font-size: 1.35rem; color: var(--muted); }
+    .panels { min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 1.4rem; }
+    .foot { display: flex; justify-content: space-between; gap: 2rem; font-size: 1rem; color: var(--dim); }
+    .foot kbd { font: 600 .9rem var(--mono); padding: .05rem .5rem; margin: 0 .15rem; border: 1px solid var(--line-2); border-bottom-width: .16rem; border-radius: .4rem; background: #1c1c21; color: var(--text); }
+
+    .card { min-height: 0; display: flex; flex-direction: column; gap: 1.2rem; padding: 1.4rem 1.7rem; background: var(--card); border: 1px solid var(--line); border-radius: 1.2rem; }
+    .card-head { display: flex; align-items: center; gap: 1rem; }
+    .card-title { margin: 0; min-width: 0; display: flex; align-items: center; gap: .8rem; white-space: nowrap; font: 700 1.5rem/1.2 var(--sans); color: var(--strong); }
+    .step { flex: none; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border-radius: 50%; background: var(--green-line); color: #04210f; font: 800 1.2rem var(--mono); }
+    .defend { justify-content: space-between; }
+    .attack { background: var(--card-2); }
+    .attack .step { background: #dc2626; color: #fff; }
+
+    /* ───────────────────────── Buttons ───────────────────────── */
+    .btn { appearance: none; display: inline-flex; align-items: center; gap: .55rem; padding: .6rem 1.1rem; border: 1px solid var(--line-2); border-radius: .8rem; background: #25252b; color: var(--text); font: 600 1.1rem var(--sans); cursor: pointer; transition: background .15s, border-color .15s; }
+    .btn:hover:not(:disabled) { background: #31313a; border-color: #5a5a64; }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn { white-space: nowrap; flex: none; }
+    .btn.small { padding: .35rem .8rem; font-size: 1rem; }
+    .btn.danger { margin-left: auto; padding: .6rem 1.4rem; background: #b91c1c; border-color: #dc2626; color: #fff; font-size: 1.3rem; }
+    .btn.danger:hover:not(:disabled) { background: #dc2626; border-color: #ef4444; }
+    .btn svg { width: 1.15em; height: 1.15em; }
+
+    /* ───────────────────────── Card 1: password, hash, strength ───────────────────────── */
+    .field { position: relative; }
+    #input { width: 100%; height: 4.6rem; padding: 0 4.2rem 0 1.3rem; background: var(--inset); color: var(--strong); caret-color: var(--green); border: .15rem solid var(--line-2); border-radius: 1rem; font: 500 2.1rem var(--mono); font-variant-ligatures: none; outline: none; transition: border-color .15s, box-shadow .15s; }
+    #input::placeholder { color: var(--dim); }
+    #input:focus { border-color: var(--green-line); box-shadow: 0 0 0 .3rem rgba(34, 197, 94, .22); }
+    .clear { position: absolute; right: .7rem; top: 50%; transform: translateY(-50%); width: 3rem; height: 3rem; display: grid; place-items: center; border: 0; border-radius: .7rem; background: transparent; color: var(--muted); font-size: 1.5rem; cursor: pointer; }
+    .clear:hover { background: #25252b; color: var(--strong); }
+
+    .chips { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .chips .lead { margin-right: .1rem; font-size: 1rem; color: var(--dim); }
+    .chip { appearance: none; display: inline-flex; align-items: center; gap: .45rem; padding: .36rem .85rem .36rem .38rem; border: 1px solid var(--line-2); border-radius: 999px; background: #1d1d22; color: var(--text); font: 600 1.02rem var(--sans); white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s; }
+    .chip:hover { background: #2a2a31; border-color: #5a5a64; }
+    .chip .n { width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 50%; background: #34343c; font: 700 .9rem var(--mono); }
+    .chip.on { border-color: var(--green-line); background: rgba(34, 197, 94, .15); }
+    .chip.on .n { background: var(--green-line); color: #04210f; }
+
+    .block { display: flex; flex-direction: column; gap: .45rem; }
+    .lbl-row { display: flex; align-items: center; gap: .9rem; min-height: 2.2rem; }
+    .lbl-row.tight { min-height: 0; }
+    .lbl { font: 700 1rem var(--sans); letter-spacing: .13em; text-transform: uppercase; color: var(--muted); }
+    .lbl-note { flex: 1; font-size: 1rem; color: var(--dim); }
+    .cap { margin: 0; font-size: 1rem; color: var(--dim); }
+
+    .hashbox { container-type: inline-size; padding: 1rem 1.2rem; background: var(--inset); border: 1px solid var(--line); border-radius: 1rem; }
+    .hash { display: block; margin: 0; font: 600 2.2rem/1.2 var(--mono); font: 600 min(2.7rem, 4.55cqw)/1.2 var(--mono); font-variant-ligatures: none; white-space: nowrap; color: var(--strong); user-select: all; -webkit-user-select: all; cursor: copy; }
+    .hash .g { margin-right: .55em; }
+    .hash .g:last-child { margin-right: 0; }
+    .hash.empty { color: var(--dim); }
+
+    .meter { --c: var(--dim); --t: var(--muted); }
+    .meter.l0 { --c: var(--l0); --t: var(--t0); }
+    .meter.l1 { --c: var(--l1); --t: var(--t1); }
+    .meter.l2 { --c: var(--l2); --t: var(--t2); }
+    .meter.l3 { --c: var(--l3); --t: var(--t3); }
+    .meter.l4 { --c: var(--l4); --t: var(--t4); }
+    .verdict { margin-left: auto; font: 800 1.7rem/1 var(--sans); color: var(--t); }
+    .time-lbl { margin-top: .55rem; }
+    .segs { display: grid; grid-template-columns: repeat(5, 1fr); gap: .45rem; }
+    .segs i { height: 1.1rem; border-radius: .35rem; background: #2a2a30; transition: background .2s; }
+    .segs i.on { background: var(--c); }
+    .time { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .9rem; color: var(--t); }
+    .time .num { font: 800 4rem/1.05 var(--mono); }
+    .time .unit { font: 700 1.8rem var(--sans); }
+    .time .extra { font: 500 1.1rem var(--sans); color: var(--muted); }
+    .note { margin: 0; min-height: 1.5em; font-size: 1.12rem; color: var(--text); }
+
+    /* ───────────────────────── Card 2: the attack ───────────────────────── */
+
+    .term { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--inset); border: 1px solid var(--line); border-radius: 1rem; }
+    .term-bar { display: flex; align-items: center; gap: .5rem; padding: .55rem .9rem; background: var(--card); border-bottom: 1px solid var(--line); font: 500 .95rem var(--mono); color: var(--dim); }
+    .term-bar .d { width: .8rem; height: .8rem; border-radius: 50%; }
+    .term-bar .d:nth-child(1) { background: #ef4444; } .term-bar .d:nth-child(2) { background: #eab308; } .term-bar .d:nth-child(3) { background: #22c55e; }
+    .term-bar { white-space: nowrap; overflow: hidden; }
+    .term-bar .ttl { min-width: 0; margin-left: .5rem; overflow: hidden; text-overflow: ellipsis; }
+    .term-bar .slow { flex: none; margin-left: auto; }
+    .term-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: .9rem 1.1rem .8rem; font: 500 1.12rem/1.55 var(--mono); font-variant-ligatures: none; }
+    .th { display: grid; grid-template-columns: 7ch minmax(0, 1fr); gap: 0 1.2ch; }
+    .th b { font-weight: 500; color: var(--dim); }
+    .th span { color: var(--text); overflow-wrap: anywhere; }
+    .ticker { flex: 1; min-height: 0; margin-top: .65rem; padding-top: .55rem; overflow: hidden; border-top: 1px dashed var(--line-2); }
+    .row { flex: none; display: flex; gap: 1.5ch; white-space: pre; padding: 0 .4rem; border-radius: .3rem; color: var(--dim); }
+    .row .i { width: 4ch; text-align: right; }
+    .row .p { width: 16ch; overflow: hidden; color: var(--text); }
+    .row .m { visibility: hidden; margin-left: auto; font-weight: 700; }
+    .row.hit { background: rgba(239, 68, 68, .22); color: #fecaca; box-shadow: inset .2rem 0 0 var(--red-line); }
+    .row.hit .p { color: #fff; font-weight: 700; }
+    .row.hit .m { visibility: visible; color: #fff; }
+    .prog { height: .4rem; margin-top: .6rem; overflow: hidden; border-radius: .2rem; background: #1f1f25; }
+    .prog i { display: block; width: 0; height: 100%; background: var(--amber-line); }
+    .attack[data-state="cracked"] .prog i { background: var(--red-line); }
+    .attack[data-state="survived"] .prog i { background: var(--green-line); }
+    .count { display: flex; justify-content: space-between; min-height: 1.4em; margin-top: .25rem; font-size: 1rem; color: var(--dim); }
+
+    .result { --rc: var(--muted); min-height: 9.6rem; display: flex; flex-direction: column; justify-content: center; gap: .3rem; padding: 1rem 1.3rem; background: #101013; border: 1px solid var(--line); border-radius: 1rem; }
+    .res-kicker { font: 800 1.05rem var(--sans); letter-spacing: .15em; text-transform: uppercase; color: var(--rc); }
+    .res-main { font: 700 1.75rem/1.15 var(--sans); color: var(--strong); overflow-wrap: anywhere; }
+    .res-main.pw { font: 800 3.1rem/1.05 var(--mono); }
+    .res-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .res-sub { font-size: 1.05rem; color: var(--muted); }
+    .attack[data-state="scanning"] .result { --rc: var(--amber); }
+    .attack[data-state="cracked"] .result { --rc: var(--red); background: rgba(239, 68, 68, .1); border-color: rgba(239, 68, 68, .65); box-shadow: 0 0 2.6rem rgba(239, 68, 68, .16); }
+    .attack[data-state="survived"] .result { --rc: var(--green); background: rgba(34, 197, 94, .08); border-color: rgba(34, 197, 94, .55); box-shadow: 0 0 2.6rem rgba(34, 197, 94, .12); }
+    .attack[data-state="weak"] .result { --rc: var(--amber); background: rgba(245, 158, 11, .08); border-color: rgba(245, 158, 11, .55); }
+
+    /* ─────────────── Presentation chrome (full screen) ─────────────── */
+    .chrome { transition: opacity .5s; }
+    body.idle { cursor: none; }
+    body.idle .chrome { opacity: 0; }
+
+    /* ───────────── Narrow / portrait screens: stack and allow scrolling ───────────── */
+    @media (max-width: 899px), (max-aspect-ratio: 5/4) {
+      html { font-size: clamp(14px, calc(100vw / 48), 26px); }
+      body { height: auto; min-height: 100vh; overflow: auto; }
+      .stage { height: auto; min-height: 100vh; }
+      .bar { flex-wrap: wrap; gap: .6rem 1.2rem; }
+      .tagline { flex-basis: 100%; order: 3; font-size: 1.15rem; }
+      .panels { grid-template-columns: minmax(0, 1fr); }
+      .term { min-height: 30rem; }
+      .foot { flex-direction: column; gap: .4rem; }
+      .card-head { flex-wrap: wrap; }
+      .card-title { white-space: normal; }
+      .lbl-note { display: none; }
+      .lbl-row .btn { margin-left: auto; }
+      .row .h { display: none; }
+      .row .p { width: auto; flex: 1; }
+      .th { grid-template-columns: 6ch minmax(0, 1fr); }
+    }
+    @media (max-aspect-ratio: 3/2) { .defend { justify-content: flex-start; gap: 1.8rem; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
-<body class="bg-zinc-950 text-zinc-200 min-h-screen flex items-center justify-center p-2">
-  <div class="w-full max-w-6xl">
+<body>
+<noscript><p style="padding:2rem;color:#fff;font:1.2rem system-ui">Hash Patcher needs JavaScript to run.</p></noscript>
 
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl px-8 py-5 mb-3">
-      <h1 class="text-6xl font-bold tracking-tighter text-center">Hash Patcher</h1>
-    </div>
+<div class="stage">
 
-    <div class="flex gap-3 items-start">
-      <div class="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
-        <label class="block text-sm font-medium text-zinc-400 mb-2">Input</label>
-        <textarea id="input"
-                  class="w-full h-48 bg-black border border-zinc-800 rounded-xl p-4 text-lg focus:outline-none focus:border-zinc-600 resize-y"
-                  placeholder="Type or paste text here..."></textarea>
+  <header class="bar">
+    <h1 class="brand"><span class="mark" aria-hidden="true">#</span>Hash Patcher</h1>
+    <p class="tagline">How long does a stolen MD5 hash protect your password?</p>
+    <button id="fsBtn" class="btn chrome" type="button" aria-label="Toggle full screen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      <span id="fsLabel">Full screen</span>
+    </button>
+  </header>
 
-        <div id="meter" class="mt-4 hidden">
-          <div class="flex justify-between items-baseline text-sm mb-1">
-            <span class="text-zinc-400">Password strength</span>
-            <span id="strengthLabel" class="font-medium text-zinc-300">—</span>
-          </div>
-          <div class="h-2 bg-zinc-800 rounded-full overflow-hidden">
-            <div id="strengthBar" class="h-2 w-0 bg-red-500 transition-all"></div>
-          </div>
-          <div class="mt-3">
-            <div class="text-sm text-zinc-400">Time to crack (fast offline)</div>
-            <div id="crackTime" class="text-2xl font-semibold text-white">—</div>
-          </div>
+  <main class="panels">
+
+    <!-- 1 · defender -->
+    <section class="card defend" aria-labelledby="h1">
+      <h2 id="h1" class="card-title"><span class="step" aria-hidden="true">1</span>Choose a password</h2>
+
+      <div class="field">
+        <label class="sr-only" for="input">Password to hash</label>
+        <input id="input" type="text" maxlength="60" placeholder="Type a password…"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+               data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other" autofocus>
+        <button id="clearBtn" class="clear" type="button" aria-label="Clear password" hidden>✕</button>
+      </div>
+
+      <div id="chips" class="chips" role="group" aria-label="Example passwords"><span class="lead">Try</span></div>
+
+      <div class="block">
+        <div class="lbl-row">
+          <span class="lbl">MD5 hash</span>
+          <span class="lbl-note">what a website stores instead of your password</span>
+          <button id="copyBtn" class="btn small" type="button" disabled>Copy</button>
         </div>
+        <div class="hashbox"><output id="output" class="hash empty" for="input" aria-live="off"></output></div>
+        <p class="cap">128 bits, always 32 hex characters, whatever you type.</p>
+      </div>
 
-        <div class="mt-6">
-          <label class="block text-sm font-medium text-zinc-400 mb-2">MD5</label>
-          <div id="output"
-               class="font-mono text-xl bg-black border border-zinc-800 rounded-xl p-4 min-h-[52px] break-all select-all">
-          </div>
-          <div class="flex gap-2 mt-3">
-            <button id="copyBtn"
-                    class="flex-1 py-3 rounded-xl bg-green-600 hover:bg-green-500 active:bg-green-700 text-white font-medium transition">
-              Copy
-            </button>
-            <button id="meterBtn"
-                    class="flex-1 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-300 font-medium transition">
-              Meter
-            </button>
-            <button id="crackBtn"
-                    class="flex-1 py-3 rounded-xl bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-medium transition">
-              Crack
-            </button>
-          </div>
+      <div id="meter" class="block meter">
+        <div class="lbl-row tight"><span class="lbl">Strength</span><span id="verdict" class="verdict">—</span></div>
+        <div id="segs" class="segs" role="meter" aria-label="Password strength" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="lbl-row tight time-lbl"><span class="lbl">Time to crack</span></div>
+        <div class="time"><span id="timeNum" class="num">—</span><span id="timeUnit" class="unit"></span><span id="timeExtra" class="extra"></span></div>
+        <p id="note" class="note"></p>
+        <p class="cap">Estimate by zxcvbn. An offline attacker makes 10 billion guesses a second, realistic for a fast hash like MD5. Spaces and dashes are ignored.</p>
+      </div>
+    </section>
+
+    <!-- 2 · attacker -->
+    <section id="attack" class="card attack" data-state="idle" aria-labelledby="h2">
+      <div class="card-head">
+        <h2 id="h2" class="card-title"><span class="step" aria-hidden="true">2</span>Attack the hash</h2>
+        <button id="crackBtn" class="btn danger" type="button" disabled>▶ Crack</button>
+      </div>
+
+      <div class="term">
+        <div class="term-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="ttl">precomputed hash lookup</span><span class="slow">slowed for display</span></div>
+        <div class="term-body">
+          <div id="termHead" class="th"></div>
+          <div id="ticker" class="ticker" aria-hidden="true"></div>
+          <div class="prog" aria-hidden="true"><i id="progBar"></i></div>
+          <div class="count" aria-hidden="true"><span id="countL"></span><span id="countR"></span></div>
         </div>
       </div>
 
-      <div id="crackPanel" class="w-0 opacity-0 transition-all duration-500 ease-in-out overflow-hidden flex-shrink-0">
-        <div class="w-[480px] h-[620px] bg-black border border-zinc-800 rounded-2xl flex flex-col overflow-hidden relative">
-          <div class="scanline"></div>
-          <div class="flex items-center justify-between px-4 py-2 bg-zinc-900 border-b border-zinc-800">
-            <div class="flex items-center gap-2">
-              <div class="w-3 h-3 rounded-full bg-red-500"></div>
-              <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
-              <div class="w-3 h-3 rounded-full bg-green-500"></div>
-            </div>
-            <span id="panelTitle" class="text-xs text-zinc-500 font-mono">rainbow_table_lookup</span>
-            <span id="panelStatus" class="text-xs text-zinc-600 font-mono"></span>
-          </div>
-          <div id="terminal" class="flex-1 p-4 overflow-y-auto font-mono text-xs leading-relaxed">
-            <div class="text-zinc-600">Awaiting hash input...</div>
-          </div>
+      <div id="result" class="result" role="status" aria-live="polite">
+        <div id="resKicker" class="res-kicker"></div>
+        <div id="resMain" class="res-main"></div>
+        <div class="res-foot">
+          <div id="resSub" class="res-sub"></div>
+          <button id="csBtn" class="btn small" type="button" disabled title="Copies the hash, then opens crackstation.net in a new tab (15 billion+ entries)">CrackStation ↗</button>
         </div>
       </div>
-    </div>
+    </section>
+  </main>
 
-    <p class="text-center text-zinc-500 text-xs mt-3">Live MD5 hash — updates as you type</p>
-  </div>
+  <footer class="foot chrome">
+    <span>Runs entirely in your browser. Use made-up passwords, never a real one.</span>
+    <span><kbd>Enter</kbd> crack &nbsp;·&nbsp; <kbd>PgDn</kbd> / <kbd>PgUp</kbd> next / previous step</span>
+  </footer>
+</div>
 
-  <script>
-    function md5(str) {
-      function rotateLeft(lValue, iShiftBits) {
-        return (lValue << iShiftBits) | (lValue >>> (32 - iShiftBits));
-      }
-      function addUnsigned(lX, lY) {
-        const lX8 = lX & 0x80000000, lY8 = lY & 0x80000000, lX4 = lX & 0x40000000, lY4 = lY & 0x40000000;
-        const lResult = (lX & 0x3FFFFFFF) + (lY & 0x3FFFFFFF);
-        if (lX4 & lY4) return lResult ^ 0x80000000 ^ lX8 ^ lY8;
-        if (lX4 | lY4) return (lResult & 0x40000000) ? lResult ^ 0xC0000000 ^ lX8 ^ lY8 : lResult ^ 0x40000000 ^ lX8 ^ lY8;
-        return lResult ^ lX8 ^ lY8;
-      }
-      function F(x, y, z) { return (x & y) | ((~x) & z); }
-      function G(x, y, z) { return (x & z) | (y & (~z)); }
-      function H(x, y, z) { return x ^ y ^ z; }
-      function I(x, y, z) { return y ^ (x | (~z)); }
-      function FF(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(F(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
-      function GG(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(G(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
-      function HH(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(H(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
-      function II(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(I(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
-      function convertToWordArray(str) {
-        let lWordCount, lMessageLength = str.length, lNumberOfWords_temp1 = lMessageLength + 8, lNumberOfWords_temp2 = (lNumberOfWords_temp1 - (lNumberOfWords_temp1 % 64)) / 64, lNumberOfWords = (lNumberOfWords_temp2 + 1) * 16;
-        let lWordArray = Array(lNumberOfWords - 1), lBytePosition = 0, lByteCount = 0;
-        while (lByteCount < lMessageLength) {
-          lWordCount = (lByteCount - (lByteCount % 4)) / 4;
-          lBytePosition = (lByteCount % 4) * 8;
-          lWordArray[lWordCount] = (lWordArray[lWordCount] || 0) | (str.charCodeAt(lByteCount) << lBytePosition);
-          lByteCount++;
-        }
+<!-- zxcvbn 4.4.2 (MIT, Dropbox), vendored so the demo works offline -->
+<script src="vendor/zxcvbn.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  /* ═══════════════════════════ MD5 ═══════════════════════════
+     Original implementation, unchanged. It hashes a "binary string" (one char = one byte),
+     so text must go through md5Text() below to match every other MD5 tool. */
+  function md5(str) {
+    function rotateLeft(lValue, iShiftBits) {
+      return (lValue << iShiftBits) | (lValue >>> (32 - iShiftBits));
+    }
+    function addUnsigned(lX, lY) {
+      const lX8 = lX & 0x80000000, lY8 = lY & 0x80000000, lX4 = lX & 0x40000000, lY4 = lY & 0x40000000;
+      const lResult = (lX & 0x3FFFFFFF) + (lY & 0x3FFFFFFF);
+      if (lX4 & lY4) return lResult ^ 0x80000000 ^ lX8 ^ lY8;
+      if (lX4 | lY4) return (lResult & 0x40000000) ? lResult ^ 0xC0000000 ^ lX8 ^ lY8 : lResult ^ 0x40000000 ^ lX8 ^ lY8;
+      return lResult ^ lX8 ^ lY8;
+    }
+    function F(x, y, z) { return (x & y) | ((~x) & z); }
+    function G(x, y, z) { return (x & z) | (y & (~z)); }
+    function H(x, y, z) { return x ^ y ^ z; }
+    function I(x, y, z) { return y ^ (x | (~z)); }
+    function FF(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(F(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
+    function GG(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(G(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
+    function HH(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(H(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
+    function II(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(I(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
+    function convertToWordArray(str) {
+      let lWordCount, lMessageLength = str.length, lNumberOfWords_temp1 = lMessageLength + 8, lNumberOfWords_temp2 = (lNumberOfWords_temp1 - (lNumberOfWords_temp1 % 64)) / 64, lNumberOfWords = (lNumberOfWords_temp2 + 1) * 16;
+      let lWordArray = Array(lNumberOfWords - 1), lBytePosition = 0, lByteCount = 0;
+      while (lByteCount < lMessageLength) {
         lWordCount = (lByteCount - (lByteCount % 4)) / 4;
         lBytePosition = (lByteCount % 4) * 8;
-        lWordArray[lWordCount] = lWordArray[lWordCount] | (0x80 << lBytePosition);
-        lWordArray[lNumberOfWords - 2] = lMessageLength << 3;
-        lWordArray[lNumberOfWords - 1] = lMessageLength >>> 29;
-        return lWordArray;
+        lWordArray[lWordCount] = (lWordArray[lWordCount] || 0) | (str.charCodeAt(lByteCount) << lBytePosition);
+        lByteCount++;
       }
-      function wordToHex(lValue) {
-        let wordToHexValue = "", wordToHexValue_temp = "", lByte, lCount;
-        for (lCount = 0; lCount <= 3; lCount++) {
-          lByte = (lValue >>> (lCount * 8)) & 255;
-          wordToHexValue_temp = "0" + lByte.toString(16);
-          wordToHexValue += wordToHexValue_temp.substr(wordToHexValue_temp.length - 2, 2);
-        }
-        return wordToHexValue;
-      }
-      let x = convertToWordArray(str), a = 0x67452301, b = 0xEFCDAB89, c = 0x98BADCFE, d = 0x10325476;
-      for (let k = 0; k < x.length; k += 16) {
-        let AA = a, BB = b, CC = c, DD = d;
-        a = FF(a, b, c, d, x[k + 0], 7, 0xD76AA478); d = FF(d, a, b, c, x[k + 1], 12, 0xE8C7B756);
-        c = FF(c, d, a, b, x[k + 2], 17, 0x242070DB); b = FF(b, c, d, a, x[k + 3], 22, 0xC1BDCEEE);
-        a = FF(a, b, c, d, x[k + 4], 7, 0xF57C0FAF); d = FF(d, a, b, c, x[k + 5], 12, 0x4787C62A);
-        c = FF(c, d, a, b, x[k + 6], 17, 0xA8304613); b = FF(b, c, d, a, x[k + 7], 22, 0xFD469501);
-        a = FF(a, b, c, d, x[k + 8], 7, 0x698098D8); d = FF(d, a, b, c, x[k + 9], 12, 0x8B44F7AF);
-        c = FF(c, d, a, b, x[k + 10], 17, 0xFFFF5BB1); b = FF(b, c, d, a, x[k + 11], 22, 0x895CD7BE);
-        a = FF(a, b, c, d, x[k + 12], 7, 0x6B901122); d = FF(d, a, b, c, x[k + 13], 12, 0xFD987193);
-        c = FF(c, d, a, b, x[k + 14], 17, 0xA679438E); b = FF(b, c, d, a, x[k + 15], 22, 0x49B40821);
-        a = GG(a, b, c, d, x[k + 1], 5, 0xF61E2562); d = GG(d, a, b, c, x[k + 6], 9, 0xC040B340);
-        c = GG(c, d, a, b, x[k + 11], 14, 0x265E5A51); b = GG(b, c, d, a, x[k + 0], 20, 0xE9B6C7AA);
-        a = GG(a, b, c, d, x[k + 5], 5, 0xD62F105D); d = GG(d, a, b, c, x[k + 10], 9, 0x02441453);
-        c = GG(c, d, a, b, x[k + 15], 14, 0xD8A1E681); b = GG(b, c, d, a, x[k + 4], 20, 0xE7D3FBC8);
-        a = GG(a, b, c, d, x[k + 9], 5, 0x21E1CDE6); d = GG(d, a, b, c, x[k + 14], 9, 0xC33707D6);
-        c = GG(c, d, a, b, x[k + 3], 14, 0xF4D50D87); b = GG(b, c, d, a, x[k + 8], 20, 0x455A14ED);
-        a = GG(a, b, c, d, x[k + 13], 5, 0xA9E3E905); d = GG(d, a, b, c, x[k + 2], 9, 0xFCEFA3F8);
-        c = GG(c, d, a, b, x[k + 7], 14, 0x676F02D9); b = GG(b, c, d, a, x[k + 12], 20, 0x8D2A4C8A);
-        a = HH(a, b, c, d, x[k + 5], 4, 0xFFFA3942); d = HH(d, a, b, c, x[k + 8], 11, 0x8771F681);
-        c = HH(c, d, a, b, x[k + 11], 16, 0x6D9D6122); b = HH(b, c, d, a, x[k + 14], 23, 0xFDE5380C);
-        a = HH(a, b, c, d, x[k + 1], 4, 0xA4BEEA44); d = HH(d, a, b, c, x[k + 4], 11, 0x4BDECFA9);
-        c = HH(c, d, a, b, x[k + 7], 16, 0xF6BB4B60); b = HH(b, c, d, a, x[k + 10], 23, 0xBEBFBC70);
-        a = HH(a, b, c, d, x[k + 13], 4, 0x289B7EC6); d = HH(d, a, b, c, x[k + 0], 11, 0xEAA127FA);
-        c = HH(c, d, a, b, x[k + 3], 16, 0xD4EF3085); b = HH(b, c, d, a, x[k + 6], 23, 0x04881D05);
-        a = HH(a, b, c, d, x[k + 9], 4, 0xD9D4D039); d = HH(d, a, b, c, x[k + 12], 11, 0xE6DB99E5);
-        c = HH(c, d, a, b, x[k + 15], 16, 0x1FA27CF8); b = HH(b, c, d, a, x[k + 2], 23, 0xC4AC5665);
-        a = II(a, b, c, d, x[k + 0], 6, 0xF4292244); d = II(d, a, b, c, x[k + 7], 10, 0x432AFF97);
-        c = II(c, d, a, b, x[k + 14], 15, 0xAB9423A7); b = II(b, c, d, a, x[k + 5], 21, 0xFC93A039);
-        a = II(a, b, c, d, x[k + 12], 6, 0x655B59C3); d = II(d, a, b, c, x[k + 3], 10, 0x8F0CCC92);
-        c = II(c, d, a, b, x[k + 10], 15, 0xFFEFF47D); b = II(b, c, d, a, x[k + 1], 21, 0x85845DD1);
-        a = II(a, b, c, d, x[k + 8], 6, 0x6FA87E4F); d = II(d, a, b, c, x[k + 15], 10, 0xFE2CE6E0);
-        c = II(c, d, a, b, x[k + 6], 15, 0xA3014314); b = II(b, c, d, a, x[k + 13], 21, 0x4E0811A1);
-        a = II(a, b, c, d, x[k + 4], 6, 0xF7537E82); d = II(d, a, b, c, x[k + 11], 10, 0xBD3AF235);
-        c = II(c, d, a, b, x[k + 2], 15, 0x2AD7D2BB); b = II(b, c, d, a, x[k + 9], 21, 0xEB86D391);
-        a = addUnsigned(a, AA); b = addUnsigned(b, BB); c = addUnsigned(c, CC); d = addUnsigned(d, DD);
-      }
-      return (wordToHex(a) + wordToHex(b) + wordToHex(c) + wordToHex(d)).toLowerCase();
+      lWordCount = (lByteCount - (lByteCount % 4)) / 4;
+      lBytePosition = (lByteCount % 4) * 8;
+      lWordArray[lWordCount] = lWordArray[lWordCount] | (0x80 << lBytePosition);
+      lWordArray[lNumberOfWords - 2] = lMessageLength << 3;
+      lWordArray[lNumberOfWords - 1] = lMessageLength >>> 29;
+      return lWordArray;
     }
+    function wordToHex(lValue) {
+      let wordToHexValue = "", wordToHexValue_temp = "", lByte, lCount;
+      for (lCount = 0; lCount <= 3; lCount++) {
+        lByte = (lValue >>> (lCount * 8)) & 255;
+        wordToHexValue_temp = "0" + lByte.toString(16);
+        wordToHexValue += wordToHexValue_temp.substr(wordToHexValue_temp.length - 2, 2);
+      }
+      return wordToHexValue;
+    }
+    let x = convertToWordArray(str), a = 0x67452301, b = 0xEFCDAB89, c = 0x98BADCFE, d = 0x10325476;
+    for (let k = 0; k < x.length; k += 16) {
+      let AA = a, BB = b, CC = c, DD = d;
+      a = FF(a, b, c, d, x[k + 0], 7, 0xD76AA478); d = FF(d, a, b, c, x[k + 1], 12, 0xE8C7B756);
+      c = FF(c, d, a, b, x[k + 2], 17, 0x242070DB); b = FF(b, c, d, a, x[k + 3], 22, 0xC1BDCEEE);
+      a = FF(a, b, c, d, x[k + 4], 7, 0xF57C0FAF); d = FF(d, a, b, c, x[k + 5], 12, 0x4787C62A);
+      c = FF(c, d, a, b, x[k + 6], 17, 0xA8304613); b = FF(b, c, d, a, x[k + 7], 22, 0xFD469501);
+      a = FF(a, b, c, d, x[k + 8], 7, 0x698098D8); d = FF(d, a, b, c, x[k + 9], 12, 0x8B44F7AF);
+      c = FF(c, d, a, b, x[k + 10], 17, 0xFFFF5BB1); b = FF(b, c, d, a, x[k + 11], 22, 0x895CD7BE);
+      a = FF(a, b, c, d, x[k + 12], 7, 0x6B901122); d = FF(d, a, b, c, x[k + 13], 12, 0xFD987193);
+      c = FF(c, d, a, b, x[k + 14], 17, 0xA679438E); b = FF(b, c, d, a, x[k + 15], 22, 0x49B40821);
+      a = GG(a, b, c, d, x[k + 1], 5, 0xF61E2562); d = GG(d, a, b, c, x[k + 6], 9, 0xC040B340);
+      c = GG(c, d, a, b, x[k + 11], 14, 0x265E5A51); b = GG(b, c, d, a, x[k + 0], 20, 0xE9B6C7AA);
+      a = GG(a, b, c, d, x[k + 5], 5, 0xD62F105D); d = GG(d, a, b, c, x[k + 10], 9, 0x02441453);
+      c = GG(c, d, a, b, x[k + 15], 14, 0xD8A1E681); b = GG(b, c, d, a, x[k + 4], 20, 0xE7D3FBC8);
+      a = GG(a, b, c, d, x[k + 9], 5, 0x21E1CDE6); d = GG(d, a, b, c, x[k + 14], 9, 0xC33707D6);
+      c = GG(c, d, a, b, x[k + 3], 14, 0xF4D50D87); b = GG(b, c, d, a, x[k + 8], 20, 0x455A14ED);
+      a = GG(a, b, c, d, x[k + 13], 5, 0xA9E3E905); d = GG(d, a, b, c, x[k + 2], 9, 0xFCEFA3F8);
+      c = GG(c, d, a, b, x[k + 7], 14, 0x676F02D9); b = GG(b, c, d, a, x[k + 12], 20, 0x8D2A4C8A);
+      a = HH(a, b, c, d, x[k + 5], 4, 0xFFFA3942); d = HH(d, a, b, c, x[k + 8], 11, 0x8771F681);
+      c = HH(c, d, a, b, x[k + 11], 16, 0x6D9D6122); b = HH(b, c, d, a, x[k + 14], 23, 0xFDE5380C);
+      a = HH(a, b, c, d, x[k + 1], 4, 0xA4BEEA44); d = HH(d, a, b, c, x[k + 4], 11, 0x4BDECFA9);
+      c = HH(c, d, a, b, x[k + 7], 16, 0xF6BB4B60); b = HH(b, c, d, a, x[k + 10], 23, 0xBEBFBC70);
+      a = HH(a, b, c, d, x[k + 13], 4, 0x289B7EC6); d = HH(d, a, b, c, x[k + 0], 11, 0xEAA127FA);
+      c = HH(c, d, a, b, x[k + 3], 16, 0xD4EF3085); b = HH(b, c, d, a, x[k + 6], 23, 0x04881D05);
+      a = HH(a, b, c, d, x[k + 9], 4, 0xD9D4D039); d = HH(d, a, b, c, x[k + 12], 11, 0xE6DB99E5);
+      c = HH(c, d, a, b, x[k + 15], 16, 0x1FA27CF8); b = HH(b, c, d, a, x[k + 2], 23, 0xC4AC5665);
+      a = II(a, b, c, d, x[k + 0], 6, 0xF4292244); d = II(d, a, b, c, x[k + 7], 10, 0x432AFF97);
+      c = II(c, d, a, b, x[k + 14], 15, 0xAB9423A7); b = II(b, c, d, a, x[k + 5], 21, 0xFC93A039);
+      a = II(a, b, c, d, x[k + 12], 6, 0x655B59C3); d = II(d, a, b, c, x[k + 3], 10, 0x8F0CCC92);
+      c = II(c, d, a, b, x[k + 10], 15, 0xFFEFF47D); b = II(b, c, d, a, x[k + 1], 21, 0x85845DD1);
+      a = II(a, b, c, d, x[k + 8], 6, 0x6FA87E4F); d = II(d, a, b, c, x[k + 15], 10, 0xFE2CE6E0);
+      c = II(c, d, a, b, x[k + 6], 15, 0xA3014314); b = II(b, c, d, a, x[k + 13], 21, 0x4E0811A1);
+      a = II(a, b, c, d, x[k + 4], 6, 0xF7537E82); d = II(d, a, b, c, x[k + 11], 10, 0xBD3AF235);
+      c = II(c, d, a, b, x[k + 2], 15, 0x2AD7D2BB); b = II(b, c, d, a, x[k + 9], 21, 0xEB86D391);
+      a = addUnsigned(a, AA); b = addUnsigned(b, BB); c = addUnsigned(c, CC); d = addUnsigned(d, DD);
+    }
+    return (wordToHex(a) + wordToHex(b) + wordToHex(c) + wordToHex(d)).toLowerCase();
+  }
 
-    const COMMON_PASSWORDS = [
-      'password','123456','12345678','qwerty','abc123','monkey','1234567','letmein',
-      'trustno1','dragon','baseball','iloveyou','master','sunshine','ashley','bailey',
-      'passw0rd','shadow','123123','654321','superman','qazwsx','michael','football',
-      'password1','admin','welcome','hello','charlie','donald','login','princess',
-      'starwars','solo','qwerty123','access','batman','password123','test','root',
-      'iloveu','babygirl','nicole','daniel','butterfly','purple','angel','jennifer',
-      'amanda','love','tigger','basketball','chicken','pepper','secret','joshua',
-      'hunter2','letmein1','passpass','summer','winter','spring','fall','coffee',
-      'jordan','thomas','harley','ranger','buster','thunder','alex','dave',
-      'buster1','soccer','hockey','ranger1','george','andy','killer','pepper1',
-      'wizard','photon','matrix','shadow1','hammer','yankee','merlin','buster123',
-      '1234','12345','123456789','1234567890','000000','111111','222222','333333',
-      '444444','555555','666666','777777','888888','999999','121212','101010',
-      'abc','abcdef','abcdefg','abcd1234','abcdef123','abcdefg123',
-      'password!','password12','password1234','pass','pass1','pass12','pass123',
-      'pass1234','p@ssword','p@ss1','p@ss12','p@ss123','p@ssw0rd',
-      'changeme','changeme1','default','temp','temp123','test1','test12','test123',
-      'guest','guest123','user','user123','root123','admin12','admin123',
-      'server','database','system','manager','operator','backup','config',
-      'secret123','private','secure','security','firewall','internet',
-      'access123','master123','control','master1','master12','master1234',
-      'qwerty1','qwerty12','qwerty123','qwerty1234','qwert','qazwsx123',
-      'asdf','asdfgh','asdfghjkl','zxcvbn','zxcvbnm','zxcvbnm123',
-      'abc1','abc12','abc1234','abc12345','abc123456','1q2w3e4r','1qaz2wsx',
-      '1qazxsw2','123qwe','qwe123','qweasd','qweasdzxc',
-      'azerty','motdepasse','contraseña','passwort','wachtwoord',
-      'ilove','ilove1','ilove12','ilove123','iloveyou1','iloveyou12','iloveyou123',
-      'loveyou','loveyou1','loveyou12','loveyou123','loveme','loveme1',
-      'fuckyou','fuckyou1','fuckyou12','fuckyou123','fuckyou1234',
-      'mylove','mylove1','mylove12','mylove123','mybaby','mybaby1',
-      'princess1','princess12','princess123','sunshine1','sunshine12','sunshine123',
-      'flower1','flower12','flower123','butterfly1','butterfly12','butterfly123',
-      'angel123','baby123','babygirl1','babygirl12','babygirl123',
-      'jennifer1','jennifer12','jennifer123','amanda1','amanda12','amanda123',
-      'nicole1','nicole12','nicole123','ashley1','ashley12','ashley123',
-      'bailey1','bailey12','bailey123','chelsea1','danielle1','hannah1',
-      'jessica1','jessica12','jessica123','katherine1','michelle1','michelle12',
-      'michelle123','samantha1','samantha12','samantha123','vanessa1',
-      'baseball1','baseball12','baseball123','basketball1','football1',
-      'football12','football123','soccer1','soccer12','soccer123',
-      'hockey1','hockey12','hockey123','golf1','tennis1','pingpong1',
-      'michael1','michael12','michael123','jordan1','jordan12','jordan123',
-      'thomas1','thomas12','thomas123','charlie1','charlie12','charlie123',
-      'daniel1','daniel12','daniel123','joshua1','joshua12','joshua123',
-      'matthew1','matthew12','andrew1','andrew12','james123','david123',
-      'robert1','robert12','john123','joseph123','christopher123',
-      'computer','computer1','computer123','internet1','internet12','internet123',
-      'money','money1','money12','money123','love123','lovely','loveme123',
-      'star123','stella','hello123','welcome1','welcome12','welcome123',
-      'hello12','hello1234','heythere','hi1234','hola123',
-      'dragon1','dragon12','dragon123','tigger1','tigger12','tigger123',
-      'thunder1','thunder12','thunder123','buster1','buster12','buster123',
-      'harley1','harley12','harley123','ranger1','ranger12','ranger123',
-      'silver1','golden1','diamond1','crystal1','crystal12','crystal123',
-      'purple1','purple12','purple123','ginger1','ginger12','ginger123',
-      'summer1','summer12','summer123','winter1','winter12','winter123',
-      'spring1','spring12','spring123','autumn1','autumn12','autumn123',
-      'january1','february1','march1','april1','may1','june1','july1',
-      'august1','september1','october1','november1','december1',
-      'monday1','tuesday1','wednesday1','thursday1','friday1','saturday1','sunday1',
-      'america1','canada1','china1','russia1','brazil1','india1',
-      'london1','paris1','tokyo1','berlin1','rome1','madrid1',
-      'apple1','google1','microsoft1','amazon1','facebook1','twitter1',
-      'batman1','batman12','batman123','superman1','superman12','superman123',
-      'spiderman1','ironman1','hulk1','thor1','wolverine1',
-      'red123','blue123','green123','yellow123','orange123','black123','white123',
-      'pink123','purple123','brown123','gray123','silver123','gold123',
-      'car123','bike123','truck123','plane123','train123','boat123',
-      'one123','two123','three123','four123','five123','six123','seven123',
-      'eight123','nine123','ten123','zero123',
-      'password.','password..','password...','password!1','password!12','password!123',
-      'P@ssword','P@ss1','P@ss12','P@ss123','P@ssw0rd','P@ssword1','P@ssword12','P@ssword123',
-      'Welcome1','Welcome12','Welcome123','Welcome!','Welcome!1','Welcome!12',
-      'Qwerty','Qwerty1','Qwerty12','Qwerty123','Qwerty!','Qwerty!1',
-      'Admin','Admin1','Admin12','Admin123','Admin!','Admin!123',
-      'Root','Root1','Root12','Root123','Root!','Root!123',
-      'test','test1','test12','test123','test!','TEST123','Test123',
-      'letmein1','letmein12','letmein123','letmein!','letmein!123',
-      'trustno12','trustno123','trustno!','trustno!123',
-      'iloveu1','iloveu12','iloveu123','iloveu!','iloveu!123',
-      'secret1','secret12','secret123','secret!','secret!123',
-      'master1','master12','master1234','master!','master!123',
-      'ninja1','ninja12','ninja123','ninja!','ninja!123',
-      'mustang1','mustang12','mustang123','maverick1','maverick12',
-      'matrix1','matrix12','matrix123','matrix!','matrix!123',
-      'shadow12','shadow123','shadow!','shadow!123',
-      'qwerty!','qwerty!1','qwerty!12','qwerty!123',
-      '123456!','1234567!','12345678!','!@#$%^&*','!@#$%^&*()',
-      'passw0rd!','passw0rd1','passw0rd12','passw0rd123',
-      'abc123!','abc123!@#','abc123!@#$',
-      'monkey1','monkey12','monkey123','monkey!','monkey!123',
-      'dragon12','dragon123','dragon!','dragon!123',
-      'baseball12','baseball123','baseball!','baseball!123',
-      'soccer!','soccer!12','soccer!123','football!','football!12','football!123',
-      'access1','access12','access123','access!','access!123',
-      'hello!','hello!1','hello!12','hello!123','Hello123','HELLO123',
-      'welcome!','welcome!1','welcome!12','welcome!123','Welcome123',
-      'login1','login12','login123','login!','login!123',
-      'solo1','solo12','solo123','solo!','solo!123',
-      'passpass1','passpass12','passpass123','passpass!','passpass!123',
-      'love!','love!1','love!12','love!123','Love123','LOVE123',
-      'princess!','princess!1','princess!12','princess!123','Princess123',
-      'sunshine!','sunshine!1','sunshine!12','sunshine!123','Sunshine123',
-      'tigger!','tigger!1','tigger!12','tigger!123','Tigger123',
-      'angel!','angel!1','angel!12','angel!123','Angel123',
-      'baby!','baby!1','baby!12','baby!123','Baby123','Babygirl123',
-      'butterfly!','butterfly!1','butterfly!12','butterfly!123','Butterfly123',
-      'michael!','michael!1','michael!12','michael!123','Michael123',
-      'jordan!','jordan!1','jordan!12','jordan!123','Jordan123',
-      'thomas!','thomas!1','thomas!12','thomas!123','Thomas123',
-      'charlie!','charlie!1','charlie!12','charlie!123','Charlie123',
-      'daniel!','daniel!1','daniel!12','daniel!123','Daniel123',
-      'joshua!','joshua!1','joshua!12','joshua!123','Joshua123',
-      'amanda!','amanda!1','amanda!12','amanda!123','Amanda123',
-      'jennifer!','jennifer!1','jennifer!12','jennifer!123','Jennifer123',
-      'nicole!','nicole!1','nicole!12','nicole!123','Nicole123',
-      'ashley!','ashley!1','ashley!12','ashley!123','Ashley123',
-      'bailey!','bailey!1','bailey!12','bailey!123','Bailey123',
-      'chelsea!','chelsea123','danielle123','hannah123','katherine123',
-      'samantha123','vanessa123','samantha!','jessica!123','michelle!123'
+  const utf8 = new TextEncoder();
+  /** MD5 of the UTF-8 bytes of `text` (same as md5sum, PHP md5(), CrackStation…). */
+  function md5Text(text) {
+    const bytes = utf8.encode(text);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return md5(bin);
+  }
+
+  /* ═══════════════════════ Lookup table ═══════════════════════
+     Order matters: it is the order the attack animation walks the list. */
+  const COMMON_PASSWORDS = [
+    'password','123456','12345678','qwerty','abc123','monkey','1234567','letmein',
+    'trustno1','dragon','baseball','iloveyou','master','sunshine','ashley','bailey',
+    'passw0rd','shadow','123123','654321','superman','qazwsx','michael','football',
+    'password1','admin','welcome','hello','charlie','donald','login','princess',
+    'starwars','solo','qwerty123','access','batman','password123','test','root',
+    'iloveu','babygirl','nicole','daniel','butterfly','purple','angel','jennifer',
+    'amanda','love','tigger','basketball','chicken','pepper','secret','joshua',
+    'hunter2','letmein1','passpass','summer','winter','spring','fall','coffee',
+    'jordan','thomas','harley','ranger','buster','thunder','alex','dave',
+    'buster1','soccer','hockey','ranger1','george','andy','killer','pepper1',
+    'wizard','photon','matrix','shadow1','hammer','yankee','merlin','buster123',
+    '1234','12345','123456789','1234567890','000000','111111','222222','333333',
+    '444444','555555','666666','777777','888888','999999','121212','101010',
+    'abc','abcdef','abcdefg','abcd1234','abcdef123','abcdefg123',
+    'password!','password12','password1234','pass','pass1','pass12','pass123',
+    'pass1234','p@ssword','p@ss1','p@ss12','p@ss123','p@ssw0rd',
+    'changeme','changeme1','default','temp','temp123','test1','test12','test123',
+    'guest','guest123','user','user123','root123','admin12','admin123',
+    'server','database','system','manager','operator','backup','config',
+    'secret123','private','secure','security','firewall','internet',
+    'access123','master123','control','master1','master12','master1234',
+    'qwerty1','qwerty12','qwerty1234','qwert','qazwsx123',
+    'asdf','asdfgh','asdfghjkl','zxcvbn','zxcvbnm','zxcvbnm123',
+    'abc1','abc12','abc1234','abc12345','abc123456','1q2w3e4r','1qaz2wsx',
+    '1qazxsw2','123qwe','qwe123','qweasd','qweasdzxc',
+    'azerty','motdepasse','contraseña','passwort','wachtwoord',
+    'ilove','ilove1','ilove12','ilove123','iloveyou1','iloveyou12','iloveyou123',
+    'loveyou','loveyou1','loveyou12','loveyou123','loveme','loveme1',
+    'mylove','mylove1','mylove12','mylove123','mybaby','mybaby1',
+    'princess1','princess12','princess123','sunshine1','sunshine12','sunshine123',
+    'flower1','flower12','flower123','butterfly1','butterfly12','butterfly123',
+    'angel123','baby123','babygirl1','babygirl12','babygirl123',
+    'jennifer1','jennifer12','jennifer123','amanda1','amanda12','amanda123',
+    'nicole1','nicole12','nicole123','ashley1','ashley12','ashley123',
+    'bailey1','bailey12','bailey123','chelsea1','danielle1','hannah1',
+    'jessica1','jessica12','jessica123','katherine1','michelle1','michelle12',
+    'michelle123','samantha1','samantha12','samantha123','vanessa1',
+    'baseball1','baseball12','baseball123','basketball1','football1',
+    'football12','football123','soccer1','soccer12','soccer123',
+    'hockey1','hockey12','hockey123','golf1','tennis1','pingpong1',
+    'michael1','michael12','michael123','jordan1','jordan12','jordan123',
+    'thomas1','thomas12','thomas123','charlie1','charlie12','charlie123',
+    'daniel1','daniel12','daniel123','joshua1','joshua12','joshua123',
+    'matthew1','matthew12','andrew1','andrew12','james123','david123',
+    'robert1','robert12','john123','joseph123','christopher123',
+    'computer','computer1','computer123','internet1','internet12','internet123',
+    'money','money1','money12','money123','love123','lovely','loveme123',
+    'star123','stella','hello123','welcome1','welcome12','welcome123',
+    'hello12','hello1234','heythere','hi1234','hola123',
+    'dragon1','dragon12','dragon123','tigger1','tigger12','tigger123',
+    'thunder1','thunder12','thunder123','buster12',
+    'harley1','harley12','harley123','ranger12','ranger123',
+    'silver1','golden1','diamond1','crystal1','crystal12','crystal123',
+    'purple1','purple12','purple123','ginger1','ginger12','ginger123',
+    'summer1','summer12','summer123','winter1','winter12','winter123',
+    'spring1','spring12','spring123','autumn1','autumn12','autumn123',
+    'january1','february1','march1','april1','may1','june1','july1',
+    'august1','september1','october1','november1','december1',
+    'monday1','tuesday1','wednesday1','thursday1','friday1','saturday1','sunday1',
+    'america1','canada1','china1','russia1','brazil1','india1',
+    'london1','paris1','tokyo1','berlin1','rome1','madrid1',
+    'apple1','google1','microsoft1','amazon1','facebook1','twitter1',
+    'batman1','batman12','batman123','superman1','superman12','superman123',
+    'spiderman1','ironman1','hulk1','thor1','wolverine1',
+    'red123','blue123','green123','yellow123','orange123','black123','white123',
+    'pink123','brown123','gray123','silver123','gold123',
+    'car123','bike123','truck123','plane123','train123','boat123',
+    'one123','two123','three123','four123','five123','six123','seven123',
+    'eight123','nine123','ten123','zero123',
+    'password.','password..','password...','password!1','password!12','password!123',
+    'P@ssword','P@ss1','P@ss12','P@ss123','P@ssw0rd','P@ssword1','P@ssword12','P@ssword123',
+    'Welcome1','Welcome12','Welcome123','Welcome!','Welcome!1','Welcome!12',
+    'Qwerty','Qwerty1','Qwerty12','Qwerty123','Qwerty!','Qwerty!1',
+    'Admin','Admin1','Admin12','Admin123','Admin!','Admin!123',
+    'Root','Root1','Root12','Root123','Root!','Root!123',
+    'test!','TEST123','Test123',
+    'letmein12','letmein123','letmein!','letmein!123',
+    'trustno12','trustno123','trustno!','trustno!123',
+    'iloveu1','iloveu12','iloveu123','iloveu!','iloveu!123',
+    'secret1','secret12','secret!','secret!123',
+    'master!','master!123',
+    'ninja1','ninja12','ninja123','ninja!','ninja!123',
+    'mustang1','mustang12','mustang123','maverick1','maverick12',
+    'matrix1','matrix12','matrix123','matrix!','matrix!123',
+    'shadow12','shadow123','shadow!','shadow!123',
+    'qwerty!','qwerty!1','qwerty!12','qwerty!123',
+    '123456!','1234567!','12345678!','!@#$%^&*','!@#$%^&*()',
+    'passw0rd!','passw0rd1','passw0rd12','passw0rd123',
+    'abc123!','abc123!@#','abc123!@#$',
+    'monkey1','monkey12','monkey123','monkey!','monkey!123',
+    'dragon!','dragon!123',
+    'baseball!','baseball!123',
+    'soccer!','soccer!12','soccer!123','football!','football!12','football!123',
+    'access1','access12','access!','access!123',
+    'hello!','hello!1','hello!12','hello!123','Hello123','HELLO123',
+    'welcome!','welcome!1','welcome!12','welcome!123',
+    'login1','login12','login123','login!','login!123',
+    'solo1','solo12','solo123','solo!','solo!123',
+    'passpass1','passpass12','passpass123','passpass!','passpass!123',
+    'love!','love!1','love!12','love!123','Love123','LOVE123',
+    'princess!','princess!1','princess!12','princess!123','Princess123',
+    'sunshine!','sunshine!1','sunshine!12','sunshine!123','Sunshine123',
+    'tigger!','tigger!1','tigger!12','tigger!123','Tigger123',
+    'angel!','angel!1','angel!12','angel!123','Angel123',
+    'baby!','baby!1','baby!12','baby!123','Baby123','Babygirl123',
+    'butterfly!','butterfly!1','butterfly!12','butterfly!123','Butterfly123',
+    'michael!','michael!1','michael!12','michael!123','Michael123',
+    'jordan!','jordan!1','jordan!12','jordan!123','Jordan123',
+    'thomas!','thomas!1','thomas!12','thomas!123','Thomas123',
+    'charlie!','charlie!1','charlie!12','charlie!123','Charlie123',
+    'daniel!','daniel!1','daniel!12','daniel!123','Daniel123',
+    'joshua!','joshua!1','joshua!12','joshua!123','Joshua123',
+    'amanda!','amanda!1','amanda!12','amanda!123','Amanda123',
+    'jennifer!','jennifer!1','jennifer!12','jennifer!123','Jennifer123',
+    'nicole!','nicole!1','nicole!12','nicole!123','Nicole123',
+    'ashley!','ashley!1','ashley!12','ashley!123','Ashley123',
+    'bailey!','bailey!1','bailey!12','bailey!123','Bailey123',
+    'chelsea!','chelsea123','danielle123','hannah123','katherine123',
+    'vanessa123','samantha!','jessica!123','michelle!123',
+    // Capitalised, "meets the password rules" classics plus a few more top-of-list entries
+    'Password','Password1','Password123','Password1!','Passw0rd','Passw0rd!','P@ssw0rd1','P@ssw0rd!',
+    'qwertyuiop','123321','mustang','987654321','11111111','112233','freedom','whatever',
+    'qwer1234','1234qwer','q1w2e3r4','zaq12wsx','1q2w3e4r5t',
+  ];
+  const DICT = COMMON_PASSWORDS;
+  const DICT_HASH = DICT.map(md5Text);                                  // hashed once, up front
+  const LOOKUP = new Map(DICT_HASH.map((h, i) => [h, i]));              // hash → entry number
+
+  /* ═════════════════════════ Presets ═════════════════════════
+     Each "words" example adds one word to the previous one, so the ladder shows what
+     every extra word is worth. Words were picked at random. */
+  const PRESETS = [
+    { name: 'Basic',   text: 'password',                                         label: 'A basic password' },
+    { name: 'Complex', text: 'P@ssw0rd',                                         label: 'A complex-looking password' },
+    { name: '3 words', text: 'cobalt giraffe lantern',                           label: 'Three random words' },
+    { name: '4 words', text: 'cobalt giraffe lantern velvet',                    label: 'Four random words' },
+    { name: '5 words', text: 'cobalt giraffe lantern velvet anchor',             label: 'Five random words' },
+    { name: '6 words', text: 'cobalt giraffe lantern velvet anchor pencil',      label: 'Six random words' },
+  ];
+
+  /* ═══════════════════════ Strength estimate ═══════════════════════
+     zxcvbn gives the number of guesses needed. We divide by the attack speed below, and
+     rate the password by the resulting time (so the label always agrees with the number). */
+  const GUESSES_PER_SECOND = 1e10;                 // zxcvbn's "offline, fast hashing" scenario
+  const SEPARATORS = /[\s\-_.,;:]+/g;
+  const DAY = 86400, YEAR = 31557600;
+  const LEVELS = [
+    { name: 'Very weak', below: 1 },               // under a second
+    { name: 'Weak',      below: DAY },             // under a day
+    { name: 'Fair',      below: YEAR },            // under a year
+    { name: 'Good',      below: 100 * YEAR },      // under a century
+    { name: 'Strong',    below: Infinity },
+  ];
+
+  function estimate(pwd) {
+    if (typeof zxcvbn !== 'function') return null;
+    let r = zxcvbn(pwd);
+    // zxcvbn scores "word word word" thousands of times higher than "wordwordword" because it
+    // counts every space as an extra piece. Separators are cheap for an attacker to try, so
+    // score the text both ways and keep the lower figure.
+    const joined = pwd.replace(SEPARATORS, '');
+    if (joined && joined !== pwd) {
+      const j = zxcvbn(joined);
+      if (j.guesses < r.guesses) r = j;
+    }
+    const seconds = r.guesses / GUESSES_PER_SECOND;
+    const level = LEVELS.findIndex(l => seconds < l.below);
+    const noPatterns = r.sequence.every(m => m.pattern === 'bruteforce');
+    let note = r.feedback.warning || '';
+    if (!note && noPatterns) note = 'No known patterns found. This is a cautious estimate; truly random characters would score higher.';
+    if (!note && level <= 2) note = r.feedback.suggestions[0] || '';
+    return { seconds, level, note };
+  }
+
+  /** 12 → {num:'12', unit:'days'}, 4.8e5 years → {num:'480,000', unit:'years'} … */
+  function formatDuration(sec) {
+    const MIN = 60, HOUR = 3600, MONTH = YEAR / 12;
+    const nf = (n) => n.toLocaleString('en-GB');
+    const unit = (n, w) => w + (n === 1 ? '' : 's');
+    const sig2 = (n) => (n >= 100 ? Number(n.toPrecision(2)) : Math.round(n));
+    let n;
+    if (!(sec >= 1)) return { num: '<1', unit: 'second' };
+    if (sec < 59.5)            { n = Math.round(sec);        return { num: nf(n), unit: unit(n, 'second') }; }
+    if (sec < 59.5 * MIN)      { n = Math.round(sec / MIN);  return { num: nf(n), unit: unit(n, 'minute') }; }
+    if (sec < 23.5 * HOUR)     { n = Math.round(sec / HOUR); return { num: nf(n), unit: unit(n, 'hour') }; }
+    if (sec < 60 * DAY)        { n = Math.round(sec / DAY);  return { num: nf(n), unit: unit(n, 'day') }; }
+    if (sec < 2 * YEAR)        { n = Math.round(sec / MONTH);return { num: nf(n), unit: unit(n, 'month') }; }
+    const years = sec / YEAR;
+    const out = years >= 13.8e9 ? { extra: 'longer than the universe has existed' } : {};
+    if (years < 1e3)  { n = Math.round(years);          return { num: nf(n), unit: unit(n, 'year'), ...out }; }
+    if (years < 1e6)  { n = sig2(years);                return { num: nf(n), unit: 'years', ...out }; }
+    if (years < 1e9)  { n = sig2(years / 1e6);          return { num: nf(n), unit: 'million years', ...out }; }
+    if (years < 1e12) { n = sig2(years / 1e9);          return { num: nf(n), unit: 'billion years', ...out }; }
+    return { num: '> 1 trillion', unit: 'years', extra: 'longer than the universe has existed' };
+  }
+  const phrase = (sec) => { const d = formatDuration(sec); return d.num === '<1' ? 'less than a second' : d.num + ' ' + d.unit; };
+
+  /* ═════════════════════════ Elements & state ═════════════════════════ */
+  const $ = (id) => document.getElementById(id);
+  const input = $('input'), clearBtn = $('clearBtn'), output = $('output'), copyBtn = $('copyBtn'), chipsEl = $('chips');
+  const meter = $('meter'), verdictEl = $('verdict'), segsEl = $('segs'), segs = [...segsEl.children];
+  const timeNum = $('timeNum'), timeUnit = $('timeUnit'), timeExtra = $('timeExtra'), noteEl = $('note');
+  const attack = $('attack'), crackBtn = $('crackBtn'), csBtn = $('csBtn');
+  const termHead = $('termHead'), ticker = $('ticker'), progBar = $('progBar'), countL = $('countL'), countR = $('countR');
+  const resKicker = $('resKicker'), resMain = $('resMain'), resSub = $('resSub');
+  const fsBtn = $('fsBtn'), fsLabel = $('fsLabel');
+
+  const state = { text: '', hash: '', est: null, cracked: false, cursor: -1, run: 0 };
+  const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SCAN_MS = 2600;                      // time to walk the whole list; shorter lists finish sooner
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  /* ═════════════════════════ Rendering: card 1 ═════════════════════════ */
+  function renderHash() {
+    output.textContent = '';
+    output.classList.toggle('empty', !state.hash);
+    for (let i = 0; i < 4; i++) {
+      const g = document.createElement('span');
+      g.className = 'g';
+      g.textContent = state.hash ? state.hash.slice(i * 8, i * 8 + 8) : '········';
+      output.appendChild(g);
+    }
+    copyBtn.disabled = !state.hash;
+  }
+
+  function renderMeter() {
+    const e = state.est;
+    meter.className = 'block meter' + (e ? ' l' + e.level : '');
+    segs.forEach((s, i) => s.classList.toggle('on', !!e && i <= e.level));
+    segsEl.setAttribute('aria-valuenow', e ? e.level + 1 : 0);
+    timeExtra.textContent = ''; noteEl.textContent = '';
+    if (!state.text) { verdictEl.textContent = '—'; timeNum.textContent = '—'; timeUnit.textContent = ''; return; }
+    if (!e) { verdictEl.textContent = 'n/a'; timeNum.textContent = '—'; timeUnit.textContent = ''; noteEl.textContent = 'Strength estimator not loaded (is vendor/zxcvbn.js next to index.html?).'; return; }
+    const d = formatDuration(e.seconds);
+    verdictEl.textContent = LEVELS[e.level].name;
+    timeNum.textContent = d.num; timeUnit.textContent = d.unit; timeExtra.textContent = d.extra || '';
+    noteEl.textContent = e.note;
+    segsEl.setAttribute('aria-valuetext', LEVELS[e.level].name + ', about ' + phrase(e.seconds) + ' to crack');
+  }
+
+  function renderChips() {
+    [...chipsEl.querySelectorAll('.chip')].forEach((c, i) => c.classList.toggle('on', PRESETS[i].text === state.text));
+  }
+
+  /* ═════════════════════════ Rendering: card 2 ═════════════════════════ */
+  /* The ticker is a log: lines appear from the top and, once the box is full, the oldest scroll away.
+     `cap` is how many rows currently fit; it is re-measured whenever the box changes size. */
+  const ROWS = 60;                           // upper bound on rows ever created
+  const rows = [];
+  for (let r = 0; r < ROWS; r++) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.hidden = true;
+    row.innerHTML = '<span class="i"></span><span class="p"></span><span class="h"></span><span class="m">◀ match</span>';
+    ticker.appendChild(row);
+    rows.push({ el: row, i: row.children[0], p: row.children[1], h: row.children[2] });
+  }
+  let cap = 10, lastFrame = { end: 9, hit: -1 };
+
+  /** Show the last `cap` entries up to endIdx; `hitIdx` is highlighted as the match. */
+  function drawRows(endIdx, hitIdx = -1) {
+    lastFrame = { end: endIdx, hit: hitIdx };
+    const start = Math.max(0, endIdx - cap + 1);
+    for (let r = 0; r < ROWS; r++) {
+      const idx = start + r, row = rows[r];
+      if (r >= cap || idx > endIdx || idx >= DICT.length) { row.el.hidden = true; continue; }
+      row.el.hidden = false;
+      row.el.classList.toggle('hit', idx === hitIdx);
+      row.i.textContent = idx + 1;
+      row.p.textContent = DICT[idx];
+      row.h.textContent = DICT_HASH[idx].slice(0, 8) + '…';
+    }
+  }
+  function measureRows() {
+    const rowH = parseFloat(getComputedStyle(ticker).lineHeight) || 28;
+    const room = ticker.clientHeight - parseFloat(getComputedStyle(ticker).paddingTop);
+    const next = Math.max(3, Math.min(ROWS, Math.floor(room / rowH)));
+    if (next === cap) return;
+    const wasPreview = attack.dataset.state === 'idle' || attack.dataset.state === 'ready';
+    cap = next;
+    drawRows(wasPreview ? cap - 1 : lastFrame.end, lastFrame.hit);
+  }
+  new ResizeObserver(measureRows).observe(ticker);
+
+  function renderTermHead() {
+    termHead.textContent = '';
+    const lines = [
+      ['Target', state.hash || 'waiting for a password…'],
+      ['Table',  DICT.length + ' passwords, hashed in advance'],
+      ['Method', 'compare target to every entry'],
     ];
-
-    const rainbowTable = {};
-    for (const pw of COMMON_PASSWORDS) {
-      rainbowTable[md5(pw)] = pw;
+    for (const [k, v] of lines) {
+      const b = document.createElement('b'), s = document.createElement('span');
+      b.textContent = k; s.textContent = v;
+      termHead.append(b, s);
     }
+  }
 
-    const input = document.getElementById('input');
-    const output = document.getElementById('output');
-    const copyBtn = document.getElementById('copyBtn');
-    const meterBtn = document.getElementById('meterBtn');
-    const crackBtn = document.getElementById('crackBtn');
-    const meter = document.getElementById('meter');
-    const strengthBar = document.getElementById('strengthBar');
-    const strengthLabel = document.getElementById('strengthLabel');
-    const crackTime = document.getElementById('crackTime');
-    const crackPanel = document.getElementById('crackPanel');
-    const terminal = document.getElementById('terminal');
-    const panelTitle = document.getElementById('panelTitle');
-    const panelStatus = document.getElementById('panelStatus');
+  function setState(name) { attack.dataset.state = name; }
+  function showResult(kicker, main, sub, isPassword = false) {
+    resKicker.textContent = kicker;
+    resMain.textContent = main;
+    resMain.classList.toggle('pw', isPassword);
+    resSub.textContent = sub;
+  }
 
-    const labels = ['Very weak', 'Weak', 'Fair', 'Good', 'Strong'];
+  function renderAttackIdle() {
+    setState(state.hash ? 'ready' : 'idle');
+    renderTermHead();
+    drawRows(cap - 1);                                                 // static preview of the table
+    progBar.style.width = '0'; countL.textContent = ''; countR.textContent = DICT.length + ' entries';
+    crackBtn.disabled = csBtn.disabled = !state.hash;
+    crackBtn.textContent = '▶ Crack';
+    showResult(state.hash ? 'Ready' : 'Waiting', state.hash ? 'Press Crack, or hit Enter.' : 'Choose a password to begin.', state.hash ? 'Can the table reverse this hash?' : 'Type one, or pick an example.');
+  }
 
-    function formatTime(sec) {
-      if (!sec || sec < 1) return 'less than a second';
-      if (sec < 60) return Math.round(sec) + ' seconds';
-      if (sec < 3600) { const m = Math.round(sec / 60); return m + ' minute' + (m === 1 ? '' : 's'); }
-      if (sec < 86400) { const h = Math.round(sec / 3600); return h + ' hour' + (h === 1 ? '' : 's'); }
-      if (sec < 2592000) { const d = Math.round(sec / 86400); return d + ' day' + (d === 1 ? '' : 's'); }
-      if (sec < 31536000) { const mo = Math.round(sec / 2592000); return mo + ' month' + (mo === 1 ? '' : 's'); }
-      if (sec < 315360000) { const y = Math.round(sec / 31536000); return y + ' year' + (y === 1 ? '' : 's'); }
-      if (sec < 3153600000) { const de = Math.round(sec / 315360000); return de + ' decade' + (de === 1 ? '' : 's'); }
-      return 'centuries';
-    }
+  /** Shrink the type as a passphrase gets longer so all of it stays visible (floor: half the CSS size, enough for all 60 characters). */
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  function fitInput() {
+    input.style.fontSize = '';                                         // start from the CSS size
+    if (!input.value || !measureCtx) return;
+    const cs = getComputedStyle(input);
+    const basePx = parseFloat(cs.fontSize);
+    const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const room = input.getBoundingClientRect().width                    // clientWidth means different things per browser
+               - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth)
+               - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;                  // 2px: caret
+    if (!(room > 0) || !(basePx > 0)) return;
+    measureCtx.font = cs.fontWeight + ' 100px ' + cs.fontFamily;
+    const perPx = measureCtx.measureText(input.value).width / 100;     // text width per px of font size
+    const px = Math.max(basePx * 0.5, Math.min(basePx, room / perPx));
+    if (px < basePx) input.style.fontSize = (px / remPx) + 'rem';
+  }
+  new ResizeObserver(fitInput).observe(input);
 
-    function updateStrength(pwd) {
-      if (!pwd) {
-        strengthBar.style.width = '0%';
-        strengthBar.className = 'h-2 w-0 bg-red-500 transition-all';
-        strengthLabel.textContent = '—';
-        crackTime.textContent = '—';
-        return;
-      }
-      try {
-        const r = zxcvbn(pwd);
-        const s = r.score;
-        const pct = ((s + 1) / 5) * 100;
-        const colors = ['bg-red-500','bg-orange-500','bg-yellow-500','bg-emerald-500','bg-green-600'];
-        strengthBar.style.width = pct + '%';
-        strengthBar.className = 'h-2 transition-all ' + colors[s];
-        strengthLabel.textContent = labels[s];
-        const sec = r.crack_times_seconds.offline_fast_hashing_1e10_per_second;
-        crackTime.textContent = formatTime(sec);
-      } catch (e) {
-        strengthLabel.textContent = '—';
-        crackTime.textContent = 'zxcvbn not loaded';
-      }
-    }
+  /* ═════════════════════════ Update on every change ═════════════════════════ */
+  function update() {
+    fitInput();
+    state.text = input.value;
+    state.hash = state.text ? md5Text(state.text) : '';
+    state.est = state.text ? estimate(state.text) : null;
+    state.cracked = false;
+    state.run++;                                                       // cancels an animation in flight
+    clearBtn.hidden = !state.text;
+    renderHash(); renderMeter(); renderChips(); renderAttackIdle();
+  }
 
-    function updateHash() {
-      const val = input.value;
-      output.textContent = val ? md5(val) : '';
-      updateStrength(val);
-    }
+  function loadPreset(i) {
+    state.cursor = i;
+    input.value = PRESETS[i].text;
+    update();
+  }
 
-    input.addEventListener('input', updateHash);
-
-    copyBtn.addEventListener('click', async () => {
-      const text = output.textContent;
-      if (!text) return;
-      try {
-        await navigator.clipboard.writeText(text);
-        const orig = copyBtn.textContent;
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => copyBtn.textContent = orig, 1200);
-      } catch (e) {
-        const range = document.createRange();
-        range.selectNode(output);
-        window.getSelection().removeAllRanges();
-        window.getSelection().addRange(range);
-        document.execCommand('copy');
-        window.getSelection().removeAllRanges();
-      }
+  /* ═════════════════════════ The attack ═════════════════════════ */
+  /** Calls onFrame(0→1) over `ms`; resolves false if superseded by a newer run. */
+  function animate(ms, run, onFrame) {
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      (function frame(now) {
+        if (run !== state.run) return resolve(false);
+        const p = Math.max(0, Math.min(1, (now - t0) / ms));
+        onFrame(p);
+        if (p >= 1) return resolve(true);
+        requestAnimationFrame(frame);
+      })(t0);
     });
+  }
 
-    meterBtn.addEventListener('click', () => {
-      meter.classList.toggle('hidden');
+  async function crack() {
+    if (!state.hash) return;
+    const run = ++state.run, { est } = state;
+    state.cracked = true;
+    setState('scanning');
+    renderTermHead();
+    showResult('Scanning', 'Trying every entry in the table…', '');
+    crackBtn.textContent = '↻ Crack again';
+    progBar.style.width = '0'; countR.textContent = DICT.length + ' entries';
+    drawRows(-1);
+    await sleep(REDUCED ? 100 : 400);
+    if (run !== state.run) return;
+
+    // The real work: one table lookup. Everything after this is a replay so the audience can watch.
+    const t0 = performance.now();
+    const hit = LOOKUP.has(state.hash) ? LOOKUP.get(state.hash) : -1;
+    const lookupMs = performance.now() - t0;
+
+    const total = hit >= 0 ? hit + 1 : DICT.length;
+    const ms = REDUCED ? 250 : Math.max(600, SCAN_MS * total / DICT.length);
+    const finished = await animate(ms, run, (p) => {
+      const k = Math.max(1, Math.ceil(p * total));
+      drawRows(k - 1, k === total ? hit : -1);
+      progBar.style.width = (k / DICT.length * 100) + '%';
+      countL.textContent = 'tried ' + k + ' / ' + DICT.length;
     });
+    if (!finished) return;
+    await sleep(REDUCED ? 0 : 350);
+    if (run !== state.run) return;
 
-    let crackRunning = false;
-    let crackAbort = false;
-    let crackOpen = false;
-
-    function timestamp() {
-      const d = new Date();
-      return d.toTimeString().slice(0, 8);
+    if (hit >= 0) {
+      setState('cracked');
+      showResult('Cracked', DICT[hit], 'Entry ' + (hit + 1) + ' of ' + DICT.length + ' · real lookup ' + (lookupMs < 1 ? '<1 ms' : lookupMs.toFixed(1) + ' ms'), true);
+    } else if (!est) {
+      setState('weak');
+      showResult('Not in the table', 'No match in ' + DICT.length + ' entries.', 'Try a bigger table with CrackStation.');
+    } else if (est.level >= 3) {
+      setState('survived');
+      showResult('Survived the lookup', phrase(est.seconds) + ' to guess', 'Not in the table, and guessing is slow.');
+    } else if (est.level === 2) {
+      setState('weak');
+      showResult('Not in the table', 'but only ' + phrase(est.seconds) + ' to guess', 'Not safe against a determined attacker.');
+    } else {
+      setState('weak');
+      showResult('Not in the table, still weak', 'Only ' + phrase(est.seconds) + ' to guess', 'Missed only because this table is small.');
     }
+  }
 
-    function addLine(html) {
-      const div = document.createElement('div');
-      div.innerHTML = '<span class="text-zinc-600">[' + timestamp() + ']</span> ' + html;
-      terminal.appendChild(div);
-      terminal.scrollTop = terminal.scrollHeight;
-      return div;
+  /* ═════════════════════════ Controls ═════════════════════════ */
+  let copyTimer;
+  async function copyHash() {
+    if (!state.hash) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(state.hash); ok = true; }
+    catch (_) {
+      const sel = getSelection(), range = document.createRange();
+      range.selectNodeContents(output); sel.removeAllRanges(); sel.addRange(range);
+      try { ok = document.execCommand('copy'); } catch (__) { /* ignore */ }
+      sel.removeAllRanges();
     }
+    copyBtn.textContent = ok ? 'Copied ✓' : 'Press Ctrl+C';
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+  }
 
-    function sleep(ms) {
-      return new Promise(r => setTimeout(r, ms));
-    }
+  /** Clicker-friendly: load an example → crack it → next example … */
+  function nextStep() {
+    if (attack.dataset.state === 'scanning') return;
+    if (state.text && !state.cracked) return crack();
+    loadPreset((state.cursor + 1) % PRESETS.length);
+  }
+  function prevStep() { loadPreset(state.cursor <= 0 ? PRESETS.length - 1 : state.cursor - 1); }
 
-    async function runCrack() {
-      const hash = output.textContent;
-      if (!hash) {
-        addLine('<span class="text-yellow-500">No hash to crack. Type something first.</span>');
-        return;
-      }
+  PRESETS.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.setAttribute('aria-label', 'Example ' + (i + 1) + ': ' + p.label);
+    const n = document.createElement('span'), t = document.createElement('span');
+    n.className = 'n'; n.textContent = i + 1; t.textContent = p.name;
+    b.append(n, t);
+    b.addEventListener('click', (e) => { loadPreset(i); refocus(e); });
+    chipsEl.appendChild(b);
+  });
 
-      crackRunning = true;
-      crackAbort = false;
-      terminal.innerHTML = '';
-      panelStatus.textContent = 'RUNNING';
+  /** After a mouse click keep the caret in the box so the presenter can just keep typing. */
+  const refocus = (e) => { if (e.detail > 0) input.focus({ preventScroll: true }); };
 
-      addLine('<span class="text-zinc-400">Target: <span class="text-white">' + hash + '</span></span>');
-      addLine('<span class="text-zinc-400">Method: Rainbow table (MD5 precomputed lookup)</span>');
-      addLine('<span class="text-zinc-400">Database: ' + COMMON_PASSWORDS.length + ' common password hashes loaded</span>');
-      addLine('<span class="text-zinc-500">─────────────────────────────────────────</span>');
-      await sleep(300);
+  input.addEventListener('input', () => {
+    const i = PRESETS.findIndex(p => p.text === input.value);      // typed an example by hand? keep the ladder in sync
+    if (i >= 0) state.cursor = i;
+    update();
+  });
+  clearBtn.addEventListener('click', () => { input.value = ''; update(); input.focus(); });
+  copyBtn.addEventListener('click', (e) => { copyHash(); refocus(e); });
+  crackBtn.addEventListener('click', (e) => { crack(); refocus(e); });
+  output.addEventListener('click', copyHash);
+  csBtn.addEventListener('click', async (e) => {
+    if (!state.hash) return;
+    try { await navigator.clipboard.writeText(state.hash); } catch (_) { /* ignore */ }
+    window.open('https://crackstation.net/', '_blank', 'noopener,noreferrer');
+    refocus(e);
+  });
 
-      let found = false;
-      let foundPw = null;
-      let checked = 0;
-      const shuffled = [...COMMON_PASSWORDS].sort(() => Math.random() - 0.5);
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (e.key === 'Enter' && (e.target === input || e.target === document.body)) { e.preventDefault(); if (!e.repeat) crack(); }
+    else if (e.key === 'PageDown') { e.preventDefault(); if (!e.repeat) nextStep(); }
+    else if (e.key === 'PageUp')   { e.preventDefault(); if (!e.repeat) prevStep(); }
+  });
 
-      for (const pw of shuffled) {
-        if (crackAbort) break;
+  /* ═════════════════════ Full screen, wake lock, idle chrome ═════════════════════ */
+  const root = document.documentElement;
+  const requestFs = root.requestFullscreen || root.webkitRequestFullscreen;
+  const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  if (!requestFs) fsBtn.hidden = true;
 
-        const pwHash = md5(pw);
-        checked++;
+  fsBtn.addEventListener('click', (e) => {
+    try {
+      const p = isFs() ? exitFs.call(document) : requestFs.call(root, { navigationUI: 'hide' });
+      if (p && p.catch) p.catch(() => {});
+    } catch (_) { /* ignore */ }
+    refocus(e);
+  });
 
-        if (pwHash === hash) {
-          found = true;
-          foundPw = pw;
-          break;
-        }
+  let wakeLock = null;
+  async function holdScreenAwake(on) {          // stops the laptop dimming/sleeping while you talk
+    try {
+      if (on && 'wakeLock' in navigator && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (_) { /* not available: fine */ }
+  }
 
-        if (checked % 3 === 0) {
-          addLine('<span class="text-zinc-600">Scanning... hash_prefix=<span class="text-zinc-400">' + pwHash.slice(0, 8) + '</span> (' + checked + '/' + COMMON_PASSWORDS.length + ')</span>');
-          await sleep(80 + Math.random() * 120);
-        }
-      }
+  let idleTimer;
+  function poke() {                              // in full screen, hide cursor + chrome after 3 s idle
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    if (isFs()) idleTimer = setTimeout(() => document.body.classList.add('idle'), 3000);
+  }
+  function onFsChange() {
+    fsLabel.textContent = isFs() ? 'Exit full screen' : 'Full screen';
+    holdScreenAwake(isFs());
+    poke();
+    input.focus({ preventScroll: true });
+  }
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') holdScreenAwake(isFs()); });
+  ['mousemove', 'mousedown', 'keydown', 'touchstart', 'wheel'].forEach(t => addEventListener(t, poke, { passive: true }));
 
-      addLine('<span class="text-zinc-500">─────────────────────────────────────────</span>');
-      await sleep(200);
-
-      if (found) {
-        addLine('<span class="text-green-400 font-bold">[+] MATCH FOUND!</span>');
-        addLine('<span class="text-green-300">    Password : <span class="text-white font-bold">"' + foundPw + '"</span></span>');
-        addLine('<span class="text-green-300">    Hash     : ' + hash + '</span>');
-        addLine('<span class="text-green-300">    Lookup   : ' + checked + ' entries scanned</span>');
-        panelStatus.textContent = 'CRACKED';
-        panelStatus.className = 'text-xs text-green-500 font-mono';
-      } else {
-        addLine('<span class="text-red-400 font-bold">[-] NO TRACE</span>');
-        addLine('<span class="text-red-300/70">    Hash not found in rainbow table.</span>');
-        addLine('<span class="text-zinc-500">    ' + checked + '/' + COMMON_PASSWORDS.length + ' entries scanned — no match.</span>');
-        addLine('<span class="text-zinc-600">    This hash may use a strong/unique password.</span>');
-        panelStatus.textContent = 'NO MATCH';
-        panelStatus.className = 'text-xs text-red-500 font-mono';
-      }
-
-      addLine('<span class="text-zinc-500">─────────────────────────────────────────</span>');
-      addLine('<span class="text-zinc-400">Need deeper lookup? CrackStation has 15B+ entries.</span>');
-
-      const linkDiv = document.createElement('div');
-      linkDiv.className = 'mt-2';
-      linkDiv.innerHTML = '<a id="crackStationLink" href="https://crackstation.net/" target="_blank" rel="noopener" class="inline-block px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 rounded text-zinc-300 hover:text-white text-xs transition cursor-pointer">Open CrackStation →</a>';
-      terminal.appendChild(linkDiv);
-
-      const csLink = document.getElementById('crackStationLink');
-      csLink.addEventListener('click', async (e) => {
-        e.preventDefault();
-        try {
-          await navigator.clipboard.writeText(hash);
-        } catch (err) {}
-        window.open('https://crackstation.net/', '_blank');
-      });
-
-      terminal.scrollTop = terminal.scrollHeight;
-      crackRunning = false;
-    }
-
-    crackBtn.addEventListener('click', () => {
-      if (!crackOpen) {
-        crackPanel.style.width = '480px';
-        crackPanel.style.opacity = '1';
-        crackBtn.textContent = 'Close';
-        crackBtn.className = 'flex-1 py-3 rounded-xl bg-zinc-700 hover:bg-zinc-600 active:bg-zinc-500 text-zinc-300 font-medium transition';
-        panelTitle.textContent = 'rainbow_table_lookup';
-        panelStatus.className = 'text-xs text-zinc-600 font-mono';
-        panelStatus.textContent = '';
-        crackOpen = true;
-        setTimeout(() => runCrack(), 500);
-      } else {
-        crackAbort = true;
-        crackPanel.style.width = '0';
-        crackPanel.style.opacity = '0';
-        crackBtn.textContent = 'Crack';
-        crackBtn.className = 'flex-1 py-3 rounded-xl bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-medium transition';
-        crackOpen = false;
-      }
-    });
-
-    updateHash();
-  </script>
+  /* ═════════════════════════ Go ═════════════════════════ */
+  measureRows();
+  update();
+  input.focus({ preventScroll: true });
+})();
+</script>
 </body>
 </html>
