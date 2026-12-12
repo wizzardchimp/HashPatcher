@@ -45,6 +45,8 @@
     }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     :focus-visible { outline: .22rem solid var(--green); outline-offset: .18rem; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }   /* no grey box on tap, no double-tap zoom */
     [hidden] { display: none !important; }
 
     /* ───────────────────────── Layout ───────────────────────── */
@@ -165,8 +167,8 @@
     body.idle { cursor: none; }
     body.idle .chrome { opacity: 0; }
 
-    /* ───────────── Narrow / portrait screens: stack and allow scrolling ───────────── */
-    @media (max-width: 899px), (max-aspect-ratio: 5/4) {
+    /* ───── Narrow / portrait screens, and short touch screens (a phone held sideways): stack and scroll ───── */
+    @media (max-width: 899px), (max-aspect-ratio: 5/4), (max-height: 520px) and (pointer: coarse) {
       html { font-size: clamp(14px, calc(100vw / 48), 26px); }
       body { height: auto; min-height: 100vh; overflow: auto; }
       .stage { height: auto; min-height: 100vh; }
@@ -210,8 +212,8 @@
       <div class="field">
         <label class="sr-only" for="input">Password to hash</label>
         <input id="input" type="text" maxlength="60" placeholder="Type a password…"
-               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-               data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other" autofocus>
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"
+               data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other">
         <button id="clearBtn" class="clear" type="button" aria-label="Clear password" hidden>✕</button>
       </div>
 
@@ -696,7 +698,8 @@
   const measureCtx = document.createElement('canvas').getContext('2d');
   function fitInput() {
     input.style.fontSize = '';                                         // start from the CSS size
-    if (!input.value || !measureCtx) return;
+    const text = input.value || input.placeholder;                     // an empty box shows the placeholder
+    if (!text || !measureCtx) return;
     const cs = getComputedStyle(input);
     const basePx = parseFloat(cs.fontSize);
     const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -705,7 +708,7 @@
                - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;                  // 2px: caret
     if (!(room > 0) || !(basePx > 0)) return;
     measureCtx.font = cs.fontWeight + ' 100px ' + cs.fontFamily;
-    const perPx = measureCtx.measureText(input.value).width / 100;     // text width per px of font size
+    const perPx = measureCtx.measureText(text).width / 100;     // text width per px of font size
     const px = Math.max(basePx * 0.5, Math.min(basePx, room / perPx));
     if (px < basePx) input.style.fontSize = (px / remPx) + 'rem';
   }
@@ -827,8 +830,16 @@
     chipsEl.appendChild(b);
   });
 
+  /** Phones and tablets: never pull the keyboard up on their behalf, it would cover the results. */
+  const TOUCH = matchMedia('(pointer: coarse)').matches;
+
   /** After a mouse click keep the caret in the box so the presenter can just keep typing. */
-  const refocus = (e) => { if (e.detail > 0) input.focus({ preventScroll: true }); };
+  const refocus = (e) => { if (!TOUCH && e.detail > 0) input.focus({ preventScroll: true }); };
+
+  /** In the stacked (scrolling) layout, bring the attack panel into view. Does nothing when everything already fits. */
+  function revealAttack() {
+    if (document.documentElement.scrollHeight > innerHeight + 1) attack.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+  }
 
   input.addEventListener('input', () => {
     const i = PRESETS.findIndex(p => p.text === input.value);      // typed an example by hand? keep the ladder in sync
@@ -848,7 +859,12 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    if (e.key === 'Enter' && (e.target === input || e.target === document.body)) { e.preventDefault(); if (!e.repeat) crack(); }
+    if (e.key === 'Enter' && (e.target === input || e.target === document.body)) {
+      e.preventDefault();
+      if (e.repeat) return;
+      crack();
+      if (TOUCH) { input.blur(); revealAttack(); }                  // Go key: drop the keyboard and show what happens
+    }
     else if (e.key === 'PageDown') { e.preventDefault(); if (!e.repeat) nextStep(); }
     else if (e.key === 'PageUp')   { e.preventDefault(); if (!e.repeat) prevStep(); }
   });
@@ -888,7 +904,7 @@
     fsLabel.textContent = isFs() ? 'Exit full screen' : 'Full screen';
     holdScreenAwake(isFs());
     poke();
-    input.focus({ preventScroll: true });
+    if (!TOUCH) input.focus({ preventScroll: true });
   }
   document.addEventListener('fullscreenchange', onFsChange);
   document.addEventListener('webkitfullscreenchange', onFsChange);
@@ -898,7 +914,7 @@
   /* ═════════════════════════ Go ═════════════════════════ */
   measureRows();
   update();
-  input.focus({ preventScroll: true });
+  if (!TOUCH) input.focus({ preventScroll: true });
 })();
 </script>
 </body>

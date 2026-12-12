@@ -24,6 +24,10 @@ Open `index.html` in any current browser. Keep the `vendor/` folder next to it: 
 
 You can also click the numbered chips, or type anything you like. If you have typed your own text and not cracked it yet, `PageDown` cracks it before moving on.
 
+### On a phone or tablet
+
+Portrait screens, and phones held sideways, get one scrolling column instead of the slide layout. Tap an example, scroll to **Attack the hash** and tap **Crack**. The keyboard only opens when you tap the password box yourself, and its Go key runs the attack and scrolls to the result. Where the browser offers no full-screen API for web pages (iPhones, for example) the Full screen button is hidden.
+
 ## The examples
 
 All times are at 10 billion guesses per second (see below).
